@@ -24,7 +24,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
     </div>
     <div class="flex items-center gap-1.5 md:gap-2 shrink-0">
       <span id="syncBadge" class="text-[11px] md:text-xs px-2 md:px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">מתחבר...</span>
-      <button id="adminToggleBtn" onclick="toggleAdminModal()" class="text-[11px] md:text-sm px-2.5 md:px-3 py-1.5 rounded-lg font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 whitespace-nowrap">כניסת מנהל</button>
+      <button id="adminToggleBtn" onclick="logoutAdmin()" class="hidden text-[11px] md:text-sm px-2.5 md:px-3 py-1.5 rounded-lg font-semibold bg-red-600 hover:bg-red-500 text-white whitespace-nowrap"><span class="sm:hidden">יציאה</span><span class="hidden sm:inline">יציאה ממצב מנהל</span></button>
     </div>
   </div>
   <nav class="bg-white text-slate-600 border-b border-slate-200">
@@ -111,21 +111,6 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
   </div>
 </div>
 
-<div id="adminModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
-  <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
-    <div class="flex justify-between items-center"><h3 class="text-lg font-bold">🔐 כניסת מנהל מאובטחת</h3><button onclick="closeAdminModal()" class="text-slate-400 text-xl">&times;</button></div>
-    <div class="space-y-3">
-      <input type="email" id="adminEmailInput" placeholder="אימייל מנהל" dir="ltr" class="w-full border rounded-lg px-3 py-2.5 text-sm text-left" />
-      <input type="password" id="adminPassInput" placeholder="סיסמה" dir="ltr" onkeydown="if(event.key==='Enter')loginAdmin()" class="w-full border rounded-lg px-3 py-2.5 text-sm text-left" />
-    </div>
-    <p id="adminAuthErr" class="text-xs text-red-600 hidden"></p>
-    <div class="flex justify-end gap-2">
-      <button onclick="closeAdminModal()" class="px-4 py-2 text-sm text-slate-600 rounded-lg">ביטול</button>
-      <button id="adminLoginBtn" onclick="loginAdmin()" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">התחבר</button>
-    </div>
-  </div>
-</div>
-
 <div id="editMatchModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
   <div class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 shadow-xl space-y-3.5">
     <div class="flex justify-between items-center border-b pb-2"><h3 class="text-lg font-bold">עריכת / הזזת משחק</h3><button onclick="closeEditMatchModal()" class="text-slate-400 text-xl">&times;</button></div>
@@ -157,7 +142,11 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
+const ADMIN_EMAIL='harelbmb@gmail.com'; // להחליף לכתובת ה-Gmail שלך
+const GOOGLE_CLIENT_ID='887000757365-hbs272ipiru845nkccfjv9duftgfiabv.apps.googleusercontent.com'; // להחליף ל-Web Client ID מ-Google Cloud
+
 const STORAGE_KEY='ort_chess_v5',FOLLOW_KEY='ort_chess_follow_v1';
+const OAUTH_CHECK_KEY='ort_chess_oauth_checked',OAUTH_STATE_KEY='ort_chess_oauth_state';
 const FB_CFG={"apiKey":"AIzaSyACKYJI9OXPCaZg4l-lJYuY23CsaMD8cRk","authDomain":"chess-tournament-993ab.firebaseapp.com","projectId":"chess-tournament-993ab","storageBucket":"chess-tournament-993ab.firebasestorage.app","messagingSenderId":"887000757365","appId":"1:887000757365:web:c04ccb6ec666463d82f43c"};
 const SLOTS=['יום ראשון - הפסקת 12','יום רביעי - הפסקת 10','יום חמישי - הפסקת 12'];
 const LETTERS=['א','ב','ג','ד','ה','ו','ז','ח','ט','י'];
@@ -237,18 +226,41 @@ function saveState(){
   renderAll();
 }
 
+function canUseSessionStorage(){
+  try{sessionStorage.setItem('_t','1');sessionStorage.removeItem('_t');return true}
+  catch(e){return false}
+}
+
+function isOAuthConfigured(){
+  return /^https?:$/.test(location.protocol)&&ADMIN_EMAIL&&!ADMIN_EMAIL.includes('YOUR_')&&GOOGLE_CLIENT_ID&&!GOOGLE_CLIENT_ID.includes('YOUR_');
+}
+
+function startGoogleOAuth(silent){
+  const st=uid()+uid(),nonce=uid()+uid();
+  try{sessionStorage.setItem(OAUTH_CHECK_KEY,'1');sessionStorage.setItem(OAUTH_STATE_KEY,st)}catch(e){}
+  const params=new URLSearchParams({
+    client_id:GOOGLE_CLIENT_ID,
+    redirect_uri:location.origin+location.pathname,
+    response_type:'id_token',
+    scope:'openid email',
+    login_hint:ADMIN_EMAIL,
+    nonce,
+    state:st
+  });
+  if(silent)params.set('prompt','none');
+  location.replace('https://accounts.google.com/o/oauth2/v2/auth?'+params.toString());
+}
+
+function logoutAdmin(){
+  if(auth)auth.signOut().then(()=>showToast('התנתקת ממצב מנהל (תצוגת אורח)'));
+}
+
 function updateAuthUI(){
   const b=document.getElementById('adminToggleBtn'),nav=document.getElementById('navBar'),adm=document.getElementById('tab-admin');
   adm.classList.toggle('hidden',!isAdmin);adm.classList.toggle('flex',isAdmin);
+  if(b)b.classList.toggle('hidden',!isAdmin);
   nav.classList.toggle('grid-cols-5',isAdmin);nav.classList.toggle('grid-cols-4',!isAdmin);
-  if(isAdmin){
-    b.innerHTML='<span class="sm:hidden">יציאה</span><span class="hidden sm:inline">יציאה ממצב מנהל</span>';
-    b.className='text-[11px] md:text-sm px-2.5 md:px-3 py-1.5 rounded-lg font-semibold bg-red-600 hover:bg-red-500 text-white whitespace-nowrap';
-  }else{
-    b.innerHTML='<span class="sm:hidden">מנהל</span><span class="hidden sm:inline">כניסת מנהל</span>';
-    b.className='text-[11px] md:text-sm px-2.5 md:px-3 py-1.5 rounded-lg font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 whitespace-nowrap';
-    if(currentTab==='admin')switchTab('home');
-  }
+  if(!isAdmin&&currentTab==='admin')switchTab('home');
   renderAll();
 }
 
@@ -257,7 +269,50 @@ function initFirebase(){
   try{
     if(!firebase.apps.length)firebase.initializeApp(FB_CFG);
     db=firebase.firestore();auth=firebase.auth();
-    auth.onAuthStateChanged(u=>{isAdmin=!!u;adminEmail=u?(u.email||''):'';updateAuthUI()});
+
+    // הפעלה חד-פעמית לאישור האפליקציה מול חשבון Google שלך: הוסף ?setup=1 לכתובת
+    if(isOAuthConfigured()&&new URLSearchParams(location.search).get('setup')==='1'){
+      startGoogleOAuth(false);
+      return;
+    }
+
+    const hashParams=new URLSearchParams(location.hash.replace(/^#/,''));
+    const returnedToken=hashParams.get('id_token');
+    const returnedError=hashParams.get('error');
+    const returnedState=hashParams.get('state');
+    let handlingOAuthReturn=false;
+
+    if(returnedToken||returnedError){
+      history.replaceState(null,'',location.pathname+location.search);
+      try{sessionStorage.setItem(OAUTH_CHECK_KEY,'1')}catch(e){}
+      const expectedState=(()=>{try{return sessionStorage.getItem(OAUTH_STATE_KEY)}catch(e){return null}})();
+      if(returnedToken&&expectedState&&returnedState===expectedState){
+        handlingOAuthReturn=true;
+        const cred=firebase.auth.GoogleAuthProvider.credential(returnedToken);
+        auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)
+          .catch(()=>{})
+          .then(()=>auth.signInWithCredential(cred))
+          .catch(()=>{})
+          .finally(()=>{handlingOAuthReturn=false});
+      }
+    }
+
+    auth.onAuthStateChanged(u=>{
+      const authorized=!!(u&&u.email&&u.emailVerified&&u.email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
+      if(u&&!authorized){
+        auth.signOut().catch(()=>{});
+        isAdmin=false;adminEmail='';
+        updateAuthUI();
+        return;
+      }
+      isAdmin=authorized;adminEmail=authorized?u.email:'';
+      updateAuthUI();
+
+      if(!u&&!handlingOAuthReturn&&isOAuthConfigured()&&canUseSessionStorage()&&!sessionStorage.getItem(OAUTH_CHECK_KEY)){
+        startGoogleOAuth(true);
+      }
+    });
+
     badge.innerHTML='<span class="sm:hidden">🟢 ענן</span><span class="hidden sm:inline">🟢 מסונכרן לענן (Firebase)</span>';
     badge.className='text-[11px] md:text-xs px-2 md:px-2.5 py-1 rounded-full bg-emerald-900/60 text-emerald-200 border border-emerald-700';
     db.collection('tournament').doc('main').onSnapshot(doc=>{
@@ -291,31 +346,6 @@ function selectStage(s){
     document.getElementById('stageBtn-'+i).className=i===s?'px-2.5 md:px-3.5 py-2 md:py-1.5 rounded-lg text-xs md:text-sm font-bold bg-blue-600 text-white':'px-2.5 md:px-3.5 py-2 md:py-1.5 rounded-lg text-xs md:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
   });
   renderAll();
-}
-
-function toggleAdminModal(){
-  if(isAdmin){if(auth)auth.signOut().then(()=>showToast('התנתקת ממצב מנהל'));return}
-  document.getElementById('adminPassInput').value='';document.getElementById('adminAuthErr').classList.add('hidden');
-  document.getElementById('adminModal').classList.replace('hidden','flex');
-  setTimeout(()=>document.getElementById('adminEmailInput').focus(),50);
-}
-function closeAdminModal(){document.getElementById('adminModal').classList.replace('flex','hidden')}
-
-function loginAdmin(){
-  const email=document.getElementById('adminEmailInput').value.trim(),pass=document.getElementById('adminPassInput').value;
-  const errEl=document.getElementById('adminAuthErr'),btn=document.getElementById('adminLoginBtn');
-  if(!email||!pass){errEl.textContent='יש להזין אימייל וסיסמה';errEl.classList.remove('hidden');return}
-  if(!auth){errEl.textContent='שירות האימות אינו זמין';errEl.classList.remove('hidden');return}
-  errEl.classList.add('hidden');btn.disabled=true;btn.textContent='מתחבר...';
-  const signIn=()=>auth.signInWithEmailAndPassword(email,pass);
-  signIn()
-    .catch(err=>err.code==='auth/web-storage-unsupported'?auth.setPersistence(firebase.auth.Auth.Persistence.NONE).then(signIn):Promise.reject(err))
-    .then(()=>{closeAdminModal();switchTab('admin');showToast('התחברת בהצלחה כמנהל!')})
-    .catch(err=>{
-      const map={'auth/invalid-credential':'אימייל או סיסמה שגויים','auth/wrong-password':'סיסמה שגויה','auth/user-not-found':'משתמש לא נמצא','auth/invalid-email':'כתובת אימייל לא תקינה','auth/too-many-requests':'יותר מדי ניסיונות, נסה מאוחר יותר'};
-      errEl.textContent=map[err.code]||'שגיאת התחברות';errEl.classList.remove('hidden');
-    })
-    .finally(()=>{btn.disabled=false;btn.textContent='התחבר'});
 }
 
 function computeGroupStandings(stage,group){
