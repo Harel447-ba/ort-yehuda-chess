@@ -19,7 +19,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
       <span class="text-2xl md:text-3xl shrink-0">♟️</span>
       <div class="min-w-0">
         <h1 id="headerTitle" class="text-sm sm:text-base md:text-xl font-extrabold truncate">אליפות השחמט - אורט יהודה עפולה</h1>
-        <p class="text-[11px] md:text-xs text-slate-300 truncate">חדר סייבר • א' 12 | ד' 10 | ה' 12</p>
+        <p class="text-[11px] md:text-xs text-slate-300 truncate">חדר מחשבים • א' 12 | ד' 10 | ה' 12</p>
       </div>
     </div>
     <div class="flex items-center gap-1.5 md:gap-2 shrink-0">
@@ -61,7 +61,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 md:p-8 space-y-5 leading-relaxed text-sm md:text-base">
       <div class="border-b pb-3">
         <h2 class="text-lg md:text-2xl font-extrabold text-slate-900">תקנון טורניר שחמט אורט יהודה עפולה</h2>
-        <p class="text-xs text-slate-500 mt-1">מעודכן לכלל שלבי התחרות • חדר סייבר</p>
+        <p class="text-xs text-slate-500 mt-1">מעודכן לכלל שלבי התחרות • חדר מחשבים</p>
       </div>
       <div>
         <h3 class="font-bold text-blue-800 mb-1">1. מבנה הטורניר ועליית שלבים</h3>
@@ -76,7 +76,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
       <div>
         <h3 class="font-bold text-blue-800 mb-1">2. קצב משחק וכללים</h3>
         <ul class="list-disc pr-5 space-y-1.5 text-slate-700">
-          <li><strong>מיקום ושעה:</strong> חדר סייבר — הפסקת 12 בימי ראשון, הפסקת 10 בימי רביעי והפסקת 12 בימי חמישי.</li>
+          <li><strong>מיקום ושעה:</strong> חדר מחשבים — הפסקת 12 בימי ראשון, הפסקת 10 בימי רביעי והפסקת 12 בימי חמישי.</li>
           <li><strong>קצב משחק:</strong> 10 דק' + 2 שנ' השהייה (10+2), פרונטלי על לוח. חוק "נגעת-נסעת" ולחיצה על השעון באותה יד.</li>
         </ul>
       </div>
@@ -117,7 +117,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
     <input type="hidden" id="editMatchId" />
     <div class="grid grid-cols-2 gap-3 text-sm">
       <div><label class="block font-semibold mb-1">שבוע</label><select id="editMatchWeek" onchange="updateEditSlotInfo(true)" class="w-full border rounded-lg px-3 py-2 bg-white"></select></div>
-      <div><label class="block font-semibold mb-1">לוח (חדר סייבר)</label><input type="number" id="editMatchBoard" min="1" max="15" class="w-full border rounded-lg px-3 py-2" /></div>
+      <div><label class="block font-semibold mb-1">לוח (חדר מחשבים)</label><input type="number" id="editMatchBoard" min="1" max="15" class="w-full border rounded-lg px-3 py-2" /></div>
     </div>
     <div class="text-sm"><label class="block font-semibold mb-1">יום והפסקה</label>
       <select id="editMatchSlot" onchange="updateEditSlotInfo(true)" class="w-full border rounded-lg px-3 py-2 bg-white">
@@ -142,8 +142,8 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
-const ADMIN_EMAIL='harelbmb@gmail.com'; // להחליף לכתובת ה-Gmail שלך
-const GOOGLE_CLIENT_ID='887000757365-hbs272ipiru845nkccfjv9duftgfiabv.apps.googleusercontent.com'; // להחליף ל-Web Client ID מ-Google Cloud
+const ADMIN_EMAIL='YOUR_EMAIL@gmail.com'; // להחליף לכתובת ה-Gmail שלך
+const GOOGLE_CLIENT_ID='YOUR_WEB_CLIENT_ID.apps.googleusercontent.com'; // להחליף ל-Web Client ID מ-Google Cloud
 
 const STORAGE_KEY='ort_chess_v5',FOLLOW_KEY='ort_chess_follow_v1';
 const OAUTH_CHECK_KEY='ort_chess_oauth_checked',OAUTH_STATE_KEY='ort_chess_oauth_state';
@@ -159,7 +159,7 @@ const slotRank=s=>{const i=SLOTS.indexOf(s);return i===-1?99:i};
 const shuffle=a=>{const r=[...a];for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r};
 
 let isAdmin=false,adminEmail='',currentTab='home',currentStage=1;
-let scheduleFilterGroup='all',scheduleFilterWeek='all',scheduleFilterClass='all',scheduleSearch='';
+let scheduleFilterGroup='all',scheduleFilterWeek='all',scheduleFilterClass='all',scheduleFilterStatus='all',scheduleSearch='';
 let homeGroupIdx=0,homeAutoPlay=true,homeRecentIdx=0,homeRecentAuto=true,followedId=safeGet(FOLLOW_KEY)||'',db=null,auth=null;
 let state={settings:{tournamentName:'אליפות השחמט - אורט יהודה עפולה',startDate:''},players:[],groups:{1:[],2:[],3:[],4:[]},matches:[]};
 
@@ -341,7 +341,7 @@ function switchTab(t){
 }
 
 function selectStage(s){
-  currentStage=s;scheduleFilterGroup='all';scheduleFilterWeek='all';scheduleFilterClass='all';
+  currentStage=s;scheduleFilterGroup='all';scheduleFilterWeek='all';scheduleFilterClass='all';scheduleFilterStatus='all';
   [1,2,3,4].forEach(i=>{
     document.getElementById('stageBtn-'+i).className=i===s?'px-2.5 md:px-3.5 py-2 md:py-1.5 rounded-lg text-xs md:text-sm font-bold bg-blue-600 text-white':'px-2.5 md:px-3.5 py-2 md:py-1.5 rounded-lg text-xs md:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
   });
@@ -851,22 +851,26 @@ function renderSchedule(){
   const classes=[...new Set(sm.flatMap(m=>[getPlayer(m.whiteId).className,getPlayer(m.blackId).className]).map(c=>(c||'').trim()).filter(Boolean))].sort();
   if(scheduleFilterClass!=='all'&&!classes.includes(scheduleFilterClass))scheduleFilterClass='all';
   el.innerHTML=`
-    <div class="bg-white p-3 md:p-4 rounded-2xl border mb-4 flex flex-col md:flex-row gap-2.5 md:items-center">
+    <div class="bg-white p-3 md:p-4 rounded-2xl border mb-3 flex flex-col md:flex-row gap-2.5 md:items-center">
       <input id="scheduleSearchInput" type="search" value="${esc(scheduleSearch)}" oninput="scheduleSearch=this.value;renderScheduleList()" placeholder="🔍 חפש לפי שם שחקן..." class="border rounded-lg px-3 py-2 md:py-1.5 text-sm w-full md:flex-1" />
-      <div class="grid grid-cols-3 md:flex gap-1.5 md:gap-2">
+      <div class="grid grid-cols-2 sm:grid-cols-4 md:flex gap-1.5 md:gap-2">
+        <select onchange="scheduleFilterStatus=this.value;renderScheduleList()" class="border rounded-lg px-2 md:px-2.5 py-2 md:py-1.5 text-xs md:text-sm bg-white"><option value="all" ${scheduleFilterStatus==='all'?'selected':''}>כל המשחקים</option><option value="pending" ${scheduleFilterStatus==='pending'?'selected':''}>טרם התקיימו</option><option value="played" ${scheduleFilterStatus==='played'?'selected':''}>התקיימו</option></select>
         <select onchange="scheduleFilterClass=this.value;renderScheduleList()" class="border rounded-lg px-2 md:px-2.5 py-2 md:py-1.5 text-xs md:text-sm bg-white"><option value="all">כל הכיתות</option>${classes.map(c=>`<option value="${esc(c)}" ${scheduleFilterClass===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
         <select onchange="scheduleFilterWeek=this.value;renderScheduleList()" class="border rounded-lg px-2 md:px-2.5 py-2 md:py-1.5 text-xs md:text-sm bg-white"><option value="all">כל השבועות</option>${weeks.map(w=>`<option value="${w}" ${String(scheduleFilterWeek)===String(w)?'selected':''}>שבוע ${w}</option>`).join('')}</select>
         <select onchange="scheduleFilterGroup=this.value;renderScheduleList()" class="border rounded-lg px-2 md:px-2.5 py-2 md:py-1.5 text-xs md:text-sm bg-white"><option value="all">כל הבתים</option>${gs.map(g=>`<option value="${g.id}" ${scheduleFilterGroup===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>
       </div>
     </div>
+    <div id="scheduleSummary" class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs md:text-sm text-slate-600 px-1"></div>
     <div id="scheduleList" class="space-y-2.5"></div>`;
   renderScheduleList();
 }
 
 function renderScheduleList(){
-  const box=document.getElementById('scheduleList');if(!box)return;
+  const box=document.getElementById('scheduleList'),sumBox=document.getElementById('scheduleSummary');if(!box)return;
   const q=scheduleSearch.trim().toLowerCase(),sm=state.matches.filter(m=>m.stage===currentStage&&!isRetiredMatch(m));
   const list=sm.filter(m=>{
+    if(scheduleFilterStatus==='pending'&&m.result!=='pending')return false;
+    if(scheduleFilterStatus==='played'&&m.result==='pending')return false;
     if(scheduleFilterGroup!=='all'&&m.groupId!==scheduleFilterGroup)return false;
     if(scheduleFilterWeek!=='all'&&String(m.week)!==String(scheduleFilterWeek))return false;
     const w=getPlayer(m.whiteId),b=getPlayer(m.blackId);
@@ -874,6 +878,14 @@ function renderScheduleList(){
     if(q&&!`${w.name} ${w.className||''} ${b.name} ${b.className||''}`.toLowerCase().includes(q))return false;
     return true;
   }).sort((a,b)=>a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board);
+  if(sumBox){
+    const played=list.filter(m=>m.result!=='pending').length,pending=list.length-played;
+    sumBox.innerHTML=`<span>מוצגים <strong class="text-slate-900">${list.length}</strong> מתוך <strong class="text-slate-900">${sm.length}</strong> משחקים</span>
+      <div class="flex items-center gap-1.5 text-[11px] md:text-xs font-semibold">
+        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">התקיימו: ${played}</span>
+        <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">נותרו: ${pending}</span>
+      </div>`;
+  }
   box.innerHTML=list.length?list.map(m=>renderMatchRow(m,`שבוע ${m.week} • ${getGroupName(currentStage,m.groupId)}`)).join(''):`<div class="bg-white rounded-2xl p-8 text-center border text-sm text-slate-500">לא נמצאו משחקים התואמים לסינון.</div>`;
 }
 
