@@ -149,7 +149,8 @@ const STORAGE_KEY='ort_chess_v5',FOLLOW_KEY='ort_chess_follow_v1';
 const OAUTH_CHECK_KEY='ort_chess_oauth_checked',OAUTH_STATE_KEY='ort_chess_oauth_state';
 const FB_CFG={"apiKey":"AIzaSyACKYJI9OXPCaZg4l-lJYuY23CsaMD8cRk","authDomain":"chess-tournament-993ab.firebaseapp.com","projectId":"chess-tournament-993ab","storageBucket":"chess-tournament-993ab.firebasestorage.app","messagingSenderId":"887000757365","appId":"1:887000757365:web:c04ccb6ec666463d82f43c"};
 const SLOTS=['יום ראשון - הפסקת 12','יום רביעי - הפסקת 10','יום חמישי - הפסקת 12'];
-const LETTERS=['א','ב','ג','ד','ה','ו','ז','ח','ט','י'];
+const OLD_LETTERS=['א','ב','ג','ד','ה','ו','ז','ח','ט','י'];
+const LETTERS=['1','2','3','4','5','6','7','8','9','10'];
 
 const safeGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const safeSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
@@ -188,6 +189,14 @@ function getCountdown(d){
 
 function setFollowedPlayer(id){followedId=id||'';safeSet(FOLLOW_KEY,followedId);renderHome()}
 function migrateSlots(ms){let c=false;(ms||[]).forEach(m=>{if(m.slot==='יום שני - הפסקת 12'){m.slot='יום ראשון - הפסקת 12';c=true}});return c}
+function migrateGroupNames(gs){
+  let c=false;
+  [1,2,3,4].forEach(s=>(gs[s]||[]).forEach(g=>{
+    const m=String(g.name||'').match(/^(בית|סדרה)\s+([א-י])$/);
+    if(m){const idx=OLD_LETTERS.indexOf(m[2]);if(idx!==-1){g.name=`${m[1]} ${idx+1}`;c=true}}
+  }));
+  return c;
+}
 
 function pLabel(id){
   const p=getPlayer(id);
@@ -216,7 +225,7 @@ function uiConfirm(msg,onYes,yesText='אישור',noText='ביטול',onNo=null)
 
 function loadState(){
   const saved=safeGet(STORAGE_KEY);
-  if(saved){try{const d=JSON.parse(saved);state={...state,...d,settings:{...state.settings,...(d.settings||{})},groups:{1:[],2:[],3:[],4:[],...(d.groups||{})},players:d.players||[],matches:d.matches||[]};migrateSlots(state.matches)}catch(e){}}
+  if(saved){try{const d=JSON.parse(saved);state={...state,...d,settings:{...state.settings,...(d.settings||{})},groups:{1:[],2:[],3:[],4:[],...(d.groups||{})},players:d.players||[],matches:d.matches||[]};migrateSlots(state.matches);migrateGroupNames(state.groups)}catch(e){}}
   document.getElementById('headerTitle').textContent=state.settings.tournamentName;
   initFirebase();
 }
@@ -319,7 +328,7 @@ function initFirebase(){
       if(doc.exists){
         const d=doc.data();
         state={...state,...d,settings:{...state.settings,...(d.settings||{})},groups:{1:[],2:[],3:[],4:[],...(d.groups||{})},players:d.players||[],matches:d.matches||[]};
-        const mig=migrateSlots(state.matches);
+        const mig1=migrateSlots(state.matches),mig2=migrateGroupNames(state.groups),mig=mig1||mig2;
         safeSet(STORAGE_KEY,JSON.stringify(state));
         document.getElementById('headerTitle').textContent=state.settings.tournamentName;
         if(mig&&isAdmin&&db)db.collection('tournament').doc('main').set(state).catch(()=>{});
@@ -626,6 +635,7 @@ function restoreBackup(inp){
       if(!Array.isArray(d.players)||!d.groups||!Array.isArray(d.matches))throw 0;
       uiConfirm(`לשחזר נתונים מהקובץ "${f.name}"? הנתונים הנוכחיים יוחלפו.`,()=>{
         state={settings:{...state.settings,...(d.settings||{})},players:d.players,groups:{1:[],2:[],3:[],4:[],...d.groups},matches:d.matches};
+        migrateSlots(state.matches);migrateGroupNames(state.groups);
         saveState();showToast('הגיבוי שוחזר בהצלחה!');
       },'שחזר');
     }catch(e){uiAlert('קובץ הגיבוי אינו תקין.')}
