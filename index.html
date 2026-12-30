@@ -103,7 +103,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
 <div id="uiDialogModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
   <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
     <h3 id="uiDialogTitle" class="text-lg font-bold text-slate-900">אישור פעולה</h3>
-    <p id="uiDialogMsg" class="text-sm text-slate-700 leading-relaxed"></p>
+    <p id="uiDialogMsg" class="text-sm text-slate-700 leading-relaxed whitespace-pre-line"></p>
     <div class="flex justify-end gap-2 pt-1">
       <button id="uiDialogCancel" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg font-semibold">ביטול</button>
       <button id="uiDialogConfirm" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">אישור</button>
@@ -138,6 +138,27 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
   </div>
 </div>
 
+<div id="assignPlaceholderModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+    <div class="flex justify-between items-center border-b pb-2">
+      <h3 class="text-lg font-bold">שיבוץ שחקן במקום שמור</h3>
+      <button onclick="closeAssignPlaceholderModal()" class="text-slate-400 text-xl">&times;</button>
+    </div>
+    <input type="hidden" id="assignStage" />
+    <input type="hidden" id="assignGroupId" />
+    <input type="hidden" id="assignPlaceholderId" />
+    <div id="assignPlaceholderInfo" class="text-xs md:text-sm bg-amber-50 text-amber-900 border border-amber-200 rounded-xl p-3"></div>
+    <div class="text-sm">
+      <label class="block font-semibold mb-1.5">בחר שחקן לשיבוץ:</label>
+      <select id="assignPlayerSelect" class="w-full border rounded-lg px-3 py-2 bg-white text-sm"></select>
+    </div>
+    <div class="flex justify-end gap-2 pt-1">
+      <button onclick="closeAssignPlaceholderModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg font-semibold">ביטול</button>
+      <button onclick="confirmAssignPlaceholder()" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">שבץ שחקן</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -159,15 +180,32 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&
 const slotRank=s=>{const i=SLOTS.indexOf(s);return i===-1?99:i};
 const shuffle=a=>{const r=[...a];for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r};
 
+// ניהול מקומות שמורים (Placeholders) לשלבים שהוגרלו לפני סיום השלב הקודם
+const isPlaceholder=id=>String(id||'').startsWith('__TBD__:');
+const makePlaceholder=(srcStage,srcGroupId,rank)=>`__TBD__:${srcStage}:${srcGroupId}:${rank}`;
+function parsePlaceholder(id){
+  if(!isPlaceholder(id))return null;
+  const parts=String(id).split(':');
+  return{srcStage:+parts[1],srcGroupId:parts[2],rank:+parts[3]};
+}
+
 let isAdmin=false,adminEmail='',currentTab='home',currentStage=1;
 let scheduleFilterGroup='all',scheduleFilterWeek='all',scheduleFilterClass='all',scheduleFilterStatus='all',scheduleSearch='';
 let homeGroupIdx=0,homeAutoPlay=true,homeRecentIdx=0,homeRecentAuto=true,followedId=safeGet(FOLLOW_KEY)||'',db=null,auth=null;
 let state={settings:{tournamentName:'אליפות השחמט - אורט יהודה עפולה',startDate:''},players:[],groups:{1:[],2:[],3:[],4:[]},matches:[]};
 
-const getPlayer=id=>state.players.find(p=>p.id===id)||{id,name:'שחקן הוסר',className:''};
+const getGroupName=(stage,gid)=>(state.groups[stage]||[]).find(g=>g.id===gid)?.name||'';
+function getPlayer(id){
+  if(isPlaceholder(id)){
+    const info=parsePlaceholder(id);
+    const gName=getGroupName(info.srcStage,info.srcGroupId)||`בית משלב ${info.srcStage}`;
+    const name=info.srcStage===3?`מנצח ${gName}`:`${info.rank===1?'מקום ראשון':'מקום שני'} מ${gName}`;
+    return{id,name,className:'',retiredStage:null,isPlaceholder:true};
+  }
+  return state.players.find(p=>p.id===id)||{id,name:'שחקן הוסר',className:''};
+}
 const isRetiredMatch=m=>!!(getPlayer(m.whiteId).retiredStage||getPlayer(m.blackId).retiredStage);
 const getActiveStage=()=>[4,3,2,1].find(s=>(state.groups[s]||[]).length>0)||1;
-const getGroupName=(stage,gid)=>(state.groups[stage]||[]).find(g=>g.id===gid)?.name||'';
 const getRecentMatches=()=>state.matches.filter(m=>!isRetiredMatch(m)&&m.result!=='pending').sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)||b.stage-a.stage||b.week-a.week||slotRank(b.slot)-slotRank(a.slot)||b.board-a.board).slice(0,10);
 
 function getMatchDate(m){
@@ -200,6 +238,7 @@ function migrateGroupNames(gs){
 
 function pLabel(id){
   const p=getPlayer(id);
+  if(p.isPlaceholder)return `<span class="inline-block text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-xs font-bold">⏳ ${esc(p.name)}</span>`;
   const cls=p.className?` <span class="text-[11px] md:text-xs ${p.retiredStage?'text-slate-400':'text-slate-500'} font-normal">(${esc(p.className)})</span>`:'';
   return p.retiredStage?`<span class="text-slate-400 line-through">${esc(p.name)}</span>${cls} <span class="text-[10px] bg-slate-200 text-slate-600 px-1 py-0.5 rounded font-normal">פרש</span>`:`${esc(p.name)}${cls}`;
 }
@@ -358,9 +397,12 @@ function selectStage(s){
 }
 
 function computeGroupStandings(stage,group){
-  const gm=state.matches.filter(m=>m.stage===stage&&m.groupId===group.id),st={};
-  (group.playerIds||[]).forEach(id=>st[id]={playerId:id,retired:!!getPlayer(id).retiredStage,played:0,wins:0,draws:0,losses:0,points:0,needsTiebreak:false});
-  gm.forEach(m=>{
+  const gm=state.matches.filter(m=>m.stage===stage&&m.groupId===group.id);
+  const reg=gm.filter(m=>!m.isTiebreak),tb=gm.filter(m=>m.isTiebreak),st={};
+  (group.playerIds||[]).forEach(id=>st[id]={playerId:id,retired:!!getPlayer(id).retiredStage,played:0,wins:0,draws:0,losses:0,points:0,needsTiebreak:false,tbRankLabel:''});
+
+  // 1. ניקוד, משחקים וניצחונות נספרים אך ורק ממשחקי הבית הרגילים (שובר שוויון לא מוסיף נקודות)
+  reg.forEach(m=>{
     if(m.result==='pending')return;const w=st[m.whiteId],b=st[m.blackId];if(!w||!b)return;
     w.played++;b.played++;
     if(m.result==='1-0'||m.result==='1-0F'){w.wins++;w.points+=1;b.losses++}
@@ -368,26 +410,53 @@ function computeGroupStandings(stage,group){
     else if(m.result==='0.5-0.5'){w.draws++;w.points+=0.5;b.draws++;b.points+=0.5}
     else if(m.result==='0-0F'){w.losses++;b.losses++}
   });
+
   const list=Object.values(st);
-  const h2h=(pid,ids)=>gm.reduce((acc,m)=>{
+  const ptsWithin=(ms,pid,ids)=>ms.reduce((acc,m)=>{
     if(m.result==='pending'||!ids.includes(m.whiteId)||!ids.includes(m.blackId))return acc;
     if(m.whiteId===pid)return acc+(m.result.startsWith('1-0')?1:m.result==='0.5-0.5'?0.5:0);
     if(m.blackId===pid)return acc+(m.result.startsWith('0-1')?1:m.result==='0.5-0.5'?0.5:0);
     return acc;
   },0);
+
+  // 2. מיון: פעילים -> נקודות -> מפגש ישיר (רגיל) -> ניצחונות (רגיל) -> הכרעת משחקי שובר שוויון (רק בין שווים מוחלטים)
   list.sort((a,b)=>{
     if(a.retired!==b.retired)return a.retired?1:-1;
     if(b.points!==a.points)return b.points-a.points;
-    const tied=list.filter(x=>!x.retired&&x.points===a.points).map(x=>x.playerId);
-    const ha=h2h(a.playerId,tied),hb=h2h(b.playerId,tied);
-    return hb!==ha?hb-ha:b.wins-a.wins;
+    const tiedPts=list.filter(x=>!x.retired&&x.points===a.points).map(x=>x.playerId);
+    const ha=ptsWithin(reg,a.playerId,tiedPts),hb=ptsWithin(reg,b.playerId,tiedPts);
+    if(hb!==ha)return hb-ha;
+    if(b.wins!==a.wins)return b.wins-a.wins;
+    const fullyTied=list.filter(x=>!x.retired&&x.points===a.points&&ptsWithin(reg,x.playerId,tiedPts)===ha&&x.wins===a.wins).map(x=>x.playerId);
+    return ptsWithin(tb,b.playerId,fullyTied)-ptsWithin(tb,a.playerId,fullyTied);
   });
-  const activeList=list.filter(x=>!x.retired),cut=stage===4?1:2;
-  if(activeList.length>cut){
-    const a=activeList[cut-1],b=activeList[cut],tied=activeList.filter(x=>x.points===a.points).map(x=>x.playerId);
-    if(a.points===b.points&&a.played>0&&h2h(a.playerId,tied)===h2h(b.playerId,tied)&&a.wins===b.wins)
-      activeList.forEach(x=>{if(x.points===a.points&&h2h(x.playerId,tied)===h2h(a.playerId,tied)&&x.wins===a.wins)x.needsTiebreak=true});
-  }
+
+  // 3. זיהוי צורך בשובר שוויון: בשלבים 1-2 בודקים גם גבול מקום 1-2 וגם גבול מקום 2-3; בגמר בודקים 1-2
+  const activeList=list.filter(x=>!x.retired);
+  const cuts=stage===4?[1]:[1,2];
+  const hasPendingReg=pid=>reg.some(m=>!isRetiredMatch(m)&&m.result==='pending'&&(m.whiteId===pid||m.blackId===pid));
+
+  cuts.forEach(cut=>{
+    if(activeList.length<=cut)return;
+    const a=activeList[cut-1],b=activeList[cut];
+    if(a.points!==b.points||a.played===0||b.played===0)return;
+    const tiedPts=activeList.filter(x=>x.points===a.points).map(x=>x.playerId);
+    const ha=ptsWithin(reg,a.playerId,tiedPts),hb=ptsWithin(reg,b.playerId,tiedPts);
+    if(ha!==hb||a.wins!==b.wins)return;
+    const fullyTied=activeList.filter(x=>x.points===a.points&&ptsWithin(reg,x.playerId,tiedPts)===ha&&x.wins===a.wins);
+    const fullyTiedIds=fullyTied.map(x=>x.playerId);
+    if(fullyTiedIds.some(hasPendingReg))return; // לא מתריעים כל עוד יש משחקים רגילים פתוחים לשחקנים שבשוויון
+    const tba=ptsWithin(tb,a.playerId,fullyTiedIds),tbb=ptsWithin(tb,b.playerId,fullyTiedIds);
+    if(tba===tbb){
+      const lbl=cut===1?'מקום 1–2':'מקום 2–3';
+      fullyTied.forEach(x=>{
+        if(ptsWithin(tb,x.playerId,fullyTiedIds)===tba){
+          x.needsTiebreak=true;
+          if(!x.tbRankLabel)x.tbRankLabel=lbl;
+        }
+      });
+    }
+  });
   return list;
 }
 
@@ -418,7 +487,9 @@ function reflowStageSchedule(stage){
   const prevW=state.matches.filter(m=>m.stage<stage&&!isRetiredMatch(m)).map(m=>m.week);
   const startWeek=stage===1?1:(prevW.length?Math.max(...prevW)+1:(stage===2?5:stage===3?8:10));
   const fixed=sm.filter(m=>(m.result!=='pending'||m.manualSlot)&&!isRetiredMatch(m));
-  const pending=sm.filter(m=>m.result==='pending'&&!m.manualSlot&&!isRetiredMatch(m)).sort((a,b)=>a.round-b.round||a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board);
+  const hasTBD=m=>(isPlaceholder(m.whiteId)||isPlaceholder(m.blackId))?1:0;
+  const pending=sm.filter(m=>m.result==='pending'&&!m.manualSlot&&!isRetiredMatch(m))
+    .sort((a,b)=>a.round-b.round||hasTBD(a)-hasTBD(b)||a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board);
   if(!pending.length)return;
   const maxR=Math.max(...pending.map(m=>m.round),1);let week=startWeek,slotIdx=0;const placed=[...fixed];
   for(let r=1;r<=maxR;r++){
@@ -437,13 +508,36 @@ function reflowStageSchedule(stage){
 
 function applyRetireResultsToMatch(m){const wR=!!getPlayer(m.whiteId).retiredStage,bR=!!getPlayer(m.blackId).retiredStage;if(wR&&bR)m.result='0-0F';else if(wR)m.result='0-1F';else if(bR)m.result='1-0F'}
 
-function genPairings(gid,pids){
+function genPairings(gid,pids,stage=currentStage){
   const n=pids.length,L=[];
   if(n===3)L.push({groupId:gid,round:1,whiteId:pids[0],blackId:pids[1]},{groupId:gid,round:2,whiteId:pids[1],blackId:pids[2]},{groupId:gid,round:3,whiteId:pids[2],blackId:pids[0]});
   else if(n===4)L.push({groupId:gid,round:1,whiteId:pids[0],blackId:pids[3]},{groupId:gid,round:1,whiteId:pids[1],blackId:pids[2]},{groupId:gid,round:2,whiteId:pids[3],blackId:pids[2]},{groupId:gid,round:2,whiteId:pids[0],blackId:pids[1]},{groupId:gid,round:3,whiteId:pids[1],blackId:pids[3]},{groupId:gid,round:3,whiteId:pids[2],blackId:pids[0]});
   else if(n===5)L.push({groupId:gid,round:1,whiteId:pids[0],blackId:pids[1]},{groupId:gid,round:1,whiteId:pids[2],blackId:pids[3]},{groupId:gid,round:2,whiteId:pids[4],blackId:pids[0]},{groupId:gid,round:2,whiteId:pids[1],blackId:pids[2]},{groupId:gid,round:3,whiteId:pids[3],blackId:pids[4]},{groupId:gid,round:3,whiteId:pids[0],blackId:pids[2]},{groupId:gid,round:4,whiteId:pids[1],blackId:pids[3]},{groupId:gid,round:4,whiteId:pids[2],blackId:pids[4]},{groupId:gid,round:5,whiteId:pids[4],blackId:pids[1]},{groupId:gid,round:5,whiteId:pids[3],blackId:pids[0]});
   else for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)L.push({groupId:gid,round:((i+j)%(n-1||1))+1,whiteId:(i+j)%2?pids[j]:pids[i],blackId:(i+j)%2?pids[i]:pids[j]});
-  return L.map(x=>({id:uid(),stage:currentStage,...x,week:1,slot:SLOTS[0],board:1,result:'pending',isTiebreak:false,updatedAt:0}));
+
+  // אם יש מקומות שמורים בבית, נקדם את המחזורים עם יותר משחקים מוכנים לתחילת השלב
+  if(pids.some(isPlaceholder)){
+    const rounds=[...new Set(L.map(m=>m.round))];
+    const readyCnt=r=>L.filter(m=>m.round===r&&!isPlaceholder(m.whiteId)&&!isPlaceholder(m.blackId)).length;
+    rounds.sort((a,b)=>readyCnt(b)-readyCnt(a)||a-b);
+    const mapR={};rounds.forEach((oldR,idx)=>mapR[oldR]=idx+1);
+    L.forEach(m=>m.round=mapR[m.round]);
+  }
+  return L.map(x=>({id:uid(),stage,...x,week:1,slot:SLOTS[0],board:1,result:'pending',isTiebreak:false,updatedAt:0}));
+}
+
+function getGroupQualifiers(stage,g){
+  const activeMs=state.matches.filter(m=>m.stage===stage&&m.groupId===g.id&&!isRetiredMatch(m));
+  const hasPending=activeMs.length===0||activeMs.some(m=>m.result==='pending');
+  const st=computeGroupStandings(stage,g).filter(x=>!x.retired);
+  if(st.length<2)return null;
+  const firstTBD=hasPending||st[0].needsTiebreak||isPlaceholder(st[0].playerId);
+  const secondTBD=hasPending||st[1].needsTiebreak||isPlaceholder(st[1].playerId);
+  return{
+    firstId:firstTBD?makePlaceholder(stage,g.id,1):st[0].playerId,
+    secondId:secondTBD?makePlaceholder(stage,g.id,2):st[1].playerId,
+    unfinished:firstTBD||secondTBD
+  };
 }
 
 function runDrawStage1(){
@@ -460,20 +554,24 @@ function runDrawStage1(){
     chosen.playerIds.push(p.id);if(ck)chosen.cc[ck]=(chosen.cc[ck]||0)+1;
   }));
   state.groups[1]=groups.map(({cc,...r})=>r);
-  state.matches=state.matches.filter(m=>m.stage!==1).concat(state.groups[1].flatMap(g=>genPairings(g.id,g.playerIds).map(m=>({...m,stage:1}))));
+  state.matches=state.matches.filter(m=>m.stage!==1).concat(state.groups[1].flatMap(g=>genPairings(g.id,g.playerIds,1)));
   reflowStageSchedule(1);saveState();showToast('הגרלת שלב 1 הושלמה!');
 }
 function drawStage1(){if(state.players.filter(p=>!p.retiredStage).length<10)return uiAlert('נדרשים לפחות 10 שחקנים פעילים.');if(state.groups[1].length)uiConfirm('הגרלה מחדש תמחק את שלב 1 הקיים. להמשיך?',runDrawStage1);else runDrawStage1()}
 
 function drawStage2(){
-  if(state.groups[1].length!==10)return uiAlert('יש להשלים קודם את שלב 1.');
+  if(state.groups[1].length!==10)return uiAlert('יש להשלים קודם את הגרלת שלב 1.');
+  const W=[],R=[],unfinished=[];
+  for(const g of state.groups[1]){
+    const q=getGroupQualifiers(1,g);
+    if(!q)return uiAlert(`ב-${g.name} אין מספיק שחקנים פעילים לעלייה.`);
+    W.push({id:q.firstId,g:g.id});R.push({id:q.secondId,g:g.id});
+    if(q.unfinished)unfinished.push(g.name);
+  }
   const run=()=>{
-    const W=[],R=[];
-    state.groups[1].forEach(g=>{const st=computeGroupStandings(1,g).filter(x=>!x.retired);if(st.length>=2){W.push({id:st[0].playerId,g:g.id});R.push({id:st[1].playerId,g:g.id})}});
-    if(W.length<10)return uiAlert('אין מספיק עולים משלב 1.');
     let res=null;
     for(let t=0;t<500;t++){
-      const ws=shuffle(W),rs=shuffle(R),cand=[];let ok=true;
+      const ws=shuffle(W),rs=shuffle(R).map(r=>({...r})),cand=[];let ok=true;
       for(let i=0;i<5;i++){
         const w1=ws[i*2],w2=ws[i*2+1],used=new Set([w1.g,w2.g]),pr=[];
         for(const r of rs)if(!r.u&&!used.has(r.g)&&pr.length<2){r.u=true;used.add(r.g);pr.push(r)}
@@ -483,17 +581,27 @@ function drawStage2(){
     }
     if(!res)return uiAlert('לא נמצאה חלוקה נקייה, נסה שוב.');
     state.groups[2]=res.map((pids,i)=>({id:uid(),name:`בית ${LETTERS[i]}`,playerIds:pids,isSeries:false}));
-    state.matches=state.matches.filter(m=>m.stage!==2).concat(state.groups[2].flatMap(g=>genPairings(g.id,g.playerIds).map(m=>({...m,stage:2}))));
-    reflowStageSchedule(2);saveState();selectStage(2);showToast('הגרלת שלב 2 הושלמה!');
+    state.matches=state.matches.filter(m=>m.stage!==2).concat(state.groups[2].flatMap(g=>genPairings(g.id,g.playerIds,2)));
+    reflowStageSchedule(2);saveState();selectStage(2);
+    showToast(unfinished.length?'שלב 2 הוגרל עם מקומות שמורים לבתים שטרם הסתיימו!':'הגרלת שלב 2 הושלמה!');
   };
-  if(state.groups[2].length)uiConfirm('להגריל מחדש את שלב 2?',run);else run();
+  const notes=[];
+  if(state.groups[2].length)notes.push('הגרלה מחדש תמחק את שלב 2 הקיים.');
+  if(unfinished.length)notes.push(`בבתים הבאים בשלב 1 טרם הסתיימו כל המשחקים או שוברי השוויון: ${unfinished.join(', ')}.\nבמקום שחקנים ישובצו מקומות שמורים ("מקום ראשון/שני מבית...") ותוכל לשבץ אותם ידנית בהמשך.`);
+  if(notes.length)uiConfirm(notes.join('\n\n')+'\n\nלהמשיך בהגרלת שלב 2?',run,'הגרל שלב 2');
+  else run();
 }
 
 function drawStage3(){
-  if(state.groups[2].length!==5)return uiAlert('יש להשלים קודם את שלב 2.');
+  if(state.groups[2].length!==5)return uiAlert('יש להשלים קודם את הגרלת שלב 2.');
+  const W=[],R=[],unfinished=[];
+  for(const g of state.groups[2]){
+    const q=getGroupQualifiers(2,g);
+    if(!q)return uiAlert(`ב-${g.name} אין מספיק שחקנים פעילים לעלייה.`);
+    W.push({id:q.firstId,g:g.id});R.push({id:q.secondId,g:g.id});
+    if(q.unfinished)unfinished.push(g.name);
+  }
   const run=()=>{
-    const W=[],R=[];
-    state.groups[2].forEach(g=>{const st=computeGroupStandings(2,g).filter(x=>!x.retired);if(st.length>=2){W.push({id:st[0].playerId,g:g.id});R.push({id:st[1].playerId,g:g.id})}});
     let pairs=null;
     for(let t=0;t<300;t++){const rs=shuffle(R);if(W.every((w,i)=>w.g!==rs[i].g)){pairs=W.map((w,i)=>({top:w.id,sec:rs[i].id}));break}}
     if(!pairs)return uiAlert('נסה שוב.');
@@ -503,32 +611,128 @@ function drawStage3(){
       {id:uid(),stage:3,groupId:g.id,round:2,week:1,slot:SLOTS[0],board:1,whiteId:g.secondSeedId,blackId:g.topSeedId,result:'pending',isTiebreak:false,updatedAt:0}
     ]);
     state.matches=state.matches.filter(m=>m.stage!==3).concat(raw);
-    reflowStageSchedule(3);saveState();selectStage(3);showToast('סדרות חצי הגמר הוגרלו!');
+    reflowStageSchedule(3);saveState();selectStage(3);
+    showToast(unfinished.length?'סדרות חצי הגמר הוגרלו עם מקומות שמורים!':'סדרות חצי הגמר הוגרלו!');
   };
-  if(state.groups[3].length)uiConfirm('להגריל מחדש את שלב 3?',run);else run();
+  const notes=[];
+  if(state.groups[3].length)notes.push('הגרלה מחדש תמחק את שלב 3 הקיים.');
+  if(unfinished.length)notes.push(`בבתים הבאים בשלב 2 טרם הסתיימו כל המשחקים או שוברי השוויון: ${unfinished.join(', ')}.\nישובצו מקומות שמורים לשיבוץ ידני בהמשך.`);
+  if(notes.length)uiConfirm(notes.join('\n\n')+'\n\nלהמשיך בהגרלת שלב 3?',run,'הגרל שלב 3');
+  else run();
 }
 
 function drawStage4(){
-  if(state.groups[3].length!==5)return uiAlert('יש להשלים קודם את שלב 3.');
-  const fin=[];
-  for(const g of state.groups[3]){const st=computeSeriesStatus(g);if(!st.winnerId)return uiAlert(`ב-${g.name} טרם הוכרע מנצח.`);fin.push(st.winnerId)}
+  if(state.groups[3].length!==5)return uiAlert('יש להשלים קודם את הגרלת שלב 3.');
+  const fin=[],unfinished=[];
+  for(const g of state.groups[3]){
+    const st=computeSeriesStatus(g);
+    if(!st.winnerId||isPlaceholder(st.winnerId)){
+      fin.push(makePlaceholder(3,g.id,1));
+      unfinished.push(g.name);
+    }else fin.push(st.winnerId);
+  }
   const run=()=>{
     const fg={id:uid(),name:'בית הגמר - אליפות בית הספר',playerIds:shuffle(fin),isSeries:false};
     state.groups[4]=[fg];
-    state.matches=state.matches.filter(m=>m.stage!==4).concat(genPairings(fg.id,fg.playerIds).map(m=>({...m,stage:4})));
-    reflowStageSchedule(4);saveState();selectStage(4);showToast('בית הגמר נוצר!');
+    state.matches=state.matches.filter(m=>m.stage!==4).concat(genPairings(fg.id,fg.playerIds,4));
+    reflowStageSchedule(4);saveState();selectStage(4);
+    showToast(unfinished.length?'בית הגמר נוצר עם מקומות שמורים!':'בית הגמר נוצר!');
   };
-  if(state.groups[4].length)uiConfirm('ליצור מחדש את בית הגמר?',run);else run();
+  const notes=[];
+  if(state.groups[4].length)notes.push('יצירה מחדש תמחק את בית הגמר הקיים.');
+  if(unfinished.length)notes.push(`בסדרות הבאות טרם הוכרע מנצח: ${unfinished.join(', ')}.\nישובצו מקומות שמורים ("מנצח סדרה...") לשיבוץ ידני בהמשך.`);
+  if(notes.length)uiConfirm(notes.join('\n\n')+'\n\nלהמשיך ביצירת בית הגמר?',run,'צור בית גמר');
+  else run();
+}
+
+function buildPlaceholderPlayerOptions(stage,placeholderId){
+  const info=parsePlaceholder(placeholderId);
+  const usedInStage=new Set((state.groups[stage]||[]).flatMap(g=>g.playerIds||[]).filter(id=>!isPlaceholder(id)));
+  const srcGroup=info?(state.groups[info.srcStage]||[]).find(g=>g.id===info.srcGroupId):null;
+  let srcIds=[],srcOpts=[],recommendedId='';
+
+  if(srcGroup){
+    if(info.srcStage===3){
+      const ss=computeSeriesStatus(srcGroup);
+      srcIds=(srcGroup.playerIds||[]).filter(id=>!isPlaceholder(id));
+      if(ss.winnerId&&!isPlaceholder(ss.winnerId)&&!usedInStage.has(ss.winnerId))recommendedId=ss.winnerId;
+      srcOpts=srcIds.map(pid=>{
+        const p=getPlayer(pid),dis=usedInStage.has(pid);
+        return `<option value="${pid}" ${dis?'disabled':''} ${pid===recommendedId?'selected':''}>${ss.winnerId===pid?'🏆 ':''}${esc(p.name)}${p.className?` (${esc(p.className)})`:''}${dis?' — כבר משובץ':''}</option>`;
+      });
+    }else{
+      const rows=computeGroupStandings(info.srcStage,srcGroup).filter(r=>!isPlaceholder(r.playerId));
+      const hasPending=state.matches.some(m=>m.stage===info.srcStage&&m.groupId===srcGroup.id&&!isRetiredMatch(m)&&m.result==='pending');
+      srcIds=rows.map(r=>r.playerId);
+      const targetRow=rows.filter(r=>!r.retired)[info.rank-1];
+      if(!hasPending&&targetRow&&!targetRow.needsTiebreak&&!usedInStage.has(targetRow.playerId))recommendedId=targetRow.playerId;
+      srcOpts=rows.map((r,idx)=>{
+        const p=getPlayer(r.playerId),dis=usedInStage.has(r.playerId);
+        return `<option value="${r.playerId}" ${dis?'disabled':''} ${r.playerId===recommendedId?'selected':''}>#${idx+1} ${esc(p.name)}${p.className?` (${esc(p.className)})`:''} — ${r.points} נק'${r.retired?' (פרש)':''}${dis?' — כבר משובץ':''}</option>`;
+      });
+    }
+  }
+
+  const others=state.players.filter(p=>!srcIds.includes(p.id)).sort((a,b)=>a.name.localeCompare(b.name,'he'));
+  const otherOpts=others.map(p=>{
+    const dis=usedInStage.has(p.id);
+    return `<option value="${p.id}" ${dis?'disabled':''}>${esc(p.name)}${p.className?` (${esc(p.className)})`:''}${p.retiredStage?' (פרש)':''}${dis?' — כבר משובץ':''}</option>`;
+  });
+
+  return `<option value="">-- בחר שחקן לשיבוץ --</option>`
+    +(srcOpts.length?`<optgroup label="שחקנים מ${esc(srcGroup.name)} (לפי דירוג נוכחי)">${srcOpts.join('')}</optgroup>`:'')
+    +(otherOpts.length?`<optgroup label="שאר השחקנים בטורניר">${otherOpts.join('')}</optgroup>`:'');
+}
+
+function openAssignPlaceholderModal(stage,groupId,placeholderId){
+  const g=(state.groups[stage]||[]).find(x=>x.id===groupId);if(!g)return;
+  document.getElementById('assignStage').value=String(stage);
+  document.getElementById('assignGroupId').value=groupId;
+  document.getElementById('assignPlaceholderId').value=placeholderId;
+  document.getElementById('assignPlaceholderInfo').innerHTML=`<strong>שלב ${stage} • ${esc(g.name)}</strong><br>החלפת מקום שמור: <strong>${esc(getPlayer(placeholderId).name)}</strong>`;
+  document.getElementById('assignPlayerSelect').innerHTML=buildPlaceholderPlayerOptions(stage,placeholderId);
+  document.getElementById('assignPlaceholderModal').classList.replace('hidden','flex');
+}
+function closeAssignPlaceholderModal(){document.getElementById('assignPlaceholderModal').classList.replace('flex','hidden')}
+function confirmAssignPlaceholder(){
+  const stage=+document.getElementById('assignStage').value;
+  const gid=document.getElementById('assignGroupId').value;
+  const pid=document.getElementById('assignPlaceholderId').value;
+  const realId=document.getElementById('assignPlayerSelect').value;
+  if(!realId)return uiAlert('יש לבחור שחקן לשיבוץ.');
+  closeAssignPlaceholderModal();
+  assignPlaceholder(stage,gid,pid,realId);
+}
+
+function assignPlaceholder(stage,groupId,placeholderId,realPlayerId){
+  if(!realPlayerId)return uiAlert('יש לבחור שחקן לשיבוץ.');
+  const already=(state.groups[stage]||[]).find(g=>(g.playerIds||[]).includes(realPlayerId));
+  if(already)return uiAlert(`${getPlayer(realPlayerId).name} כבר משובץ בשלב ${stage} (${already.name}).`);
+  const g=(state.groups[stage]||[]).find(x=>x.id===groupId);if(!g)return;
+  g.playerIds=(g.playerIds||[]).map(id=>id===placeholderId?realPlayerId:id);
+  if(g.topSeedId===placeholderId)g.topSeedId=realPlayerId;
+  if(g.secondSeedId===placeholderId)g.secondSeedId=realPlayerId;
+  state.matches.forEach(m=>{
+    if(m.stage===stage&&m.groupId===groupId){
+      let changed=false;
+      if(m.whiteId===placeholderId){m.whiteId=realPlayerId;changed=true}
+      if(m.blackId===placeholderId){m.blackId=realPlayerId;changed=true}
+      if(changed)applyRetireResultsToMatch(m);
+    }
+  });
+  saveState();
+  showToast(`${getPlayer(realPlayerId).name} שובץ בהצלחה ב${g.name}!`);
 }
 
 function setMatchResult(id,res){const m=state.matches.find(x=>x.id===id);if(m){m.result=res;m.updatedAt=res==='pending'?0:Date.now();if(res!=='pending')homeRecentIdx=0;saveState()}}
 function addGroupTiebreakMatch(stage,gid){
   const g=state.groups[stage].find(x=>x.id===gid);if(!g)return;
-  const tied=computeGroupStandings(stage,g).filter(x=>x.needsTiebreak),act=(g.playerIds||[]).filter(id=>!getPlayer(id).retiredStage);
+  const tied=computeGroupStandings(stage,g).filter(x=>x.needsTiebreak&&!isPlaceholder(x.playerId));
+  const act=(g.playerIds||[]).filter(id=>!isPlaceholder(id)&&!getPlayer(id).retiredStage);
   const p1=tied[0]?.playerId||act[0],p2=tied[1]?.playerId||act[1];if(!p1||!p2)return;
   const sm=state.matches.filter(m=>m.stage===stage&&!isRetiredMatch(m));
   state.matches.push({id:uid(),stage,groupId:gid,round:9,week:Math.max(...sm.map(m=>m.week),1),slot:SLOTS[0],board:1,whiteId:p1,blackId:p2,result:'pending',isTiebreak:true,updatedAt:0});
-  saveState();showToast('נוסף משחק שובר שוויון');
+  saveState();showToast('נוסף משחק שובר שוויון (אינו מוסיף נקודות לטבלה)');
 }
 function addSeriesDecider(gid,isG3){
   const g=state.groups[3].find(x=>x.id===gid);if(!g)return;
@@ -571,7 +775,7 @@ function movePlayerToGroup(stage,pid,tgid){
     aff.forEach(g=>{
       const pids=g.playerIds||[];
       if(g.isSeries&&pids.length>=2){g.topSeedId=pids[0];g.secondSeedId=pids[1];reb.push({id:uid(),stage,groupId:g.id,round:1,week:1,slot:SLOTS[0],board:1,whiteId:pids[0],blackId:pids[1],result:'pending',isTiebreak:false,updatedAt:0},{id:uid(),stage,groupId:g.id,round:2,week:1,slot:SLOTS[0],board:1,whiteId:pids[1],blackId:pids[0],result:'pending',isTiebreak:false,updatedAt:0})}
-      else if(pids.length>=2)genPairings(g.id,pids).forEach(m=>reb.push({...m,stage}));
+      else if(pids.length>=2)genPairings(g.id,pids,stage).forEach(m=>reb.push(m));
     });
     reb.forEach(applyRetireResultsToMatch);state.matches=state.matches.concat(reb);
     reflowStageSchedule(stage);saveState();showToast('הבית ולוח המשחקים עודכנו!');
@@ -666,6 +870,27 @@ function renderMatchRow(m,label){
   const resMap={'pending':'טרם שוחק','1-0':'1 - 0 (לבן)','0-1':'0 - 1 (שחור)','0.5-0.5':'½ - ½ (תיקו)','1-0F':'1 - 0 (טכני)','0-1F':'0 - 1 (טכני)','0-0F':'הפסד טכני כפול'};
   const dt=fmtDate(getMatchDate(m));
   const showRound=!m.isTiebreak&&m.stage!==3&&m.round;
+  const hasTBD=isPlaceholder(m.whiteId)||isPlaceholder(m.blackId);
+  const tbdId=isPlaceholder(m.whiteId)?m.whiteId:m.blackId;
+
+  let actionHtml='';
+  if(isAdmin){
+    if(hasTBD){
+      actionHtml=`<button onclick="openAssignPlaceholderModal(${m.stage},'${m.groupId}','${tbdId}')" class="flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 text-xs font-bold rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300">⏳ שבץ שחקן</button><button onclick="openEditMatchModal('${m.id}')" class="px-2.5 py-1.5 sm:p-1.5 rounded-lg border bg-white hover:bg-slate-50">✏️</button>`;
+    }else{
+      actionHtml=`<select onchange="setMatchResult('${m.id}',this.value)" class="flex-1 sm:flex-none border rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold bg-slate-50">
+        <option value="pending" ${m.result==='pending'?'selected':''}>טרם שוחק</option>
+        <option value="1-0" ${m.result==='1-0'?'selected':''}>1 - 0 (לבן)</option>
+        <option value="0.5-0.5" ${m.result==='0.5-0.5'?'selected':''}>½ - ½ (תיקו)</option>
+        <option value="0-1" ${m.result==='0-1'?'selected':''}>0 - 1 (שחור)</option>
+        <option value="1-0F" ${m.result==='1-0F'?'selected':''}>1 - 0 (טכני)</option>
+        <option value="0-1F" ${m.result==='0-1F'?'selected':''}>0 - 1 (טכני)</option>
+      </select><button onclick="openEditMatchModal('${m.id}')" class="px-2.5 py-1.5 sm:p-1.5 rounded-lg border bg-white hover:bg-slate-50">✏️</button>`;
+    }
+  }else{
+    actionHtml=`<span class="w-full sm:w-auto text-center px-3 py-1.5 sm:py-1 rounded-lg font-bold ${hasTBD?'bg-amber-50 text-amber-800 border border-amber-200':(m.result==='pending'?'bg-slate-100 text-slate-600':'bg-blue-50 text-blue-800')}">${hasTBD?'ממתין לשיבוץ':(resMap[m.result]||m.result)}</span>`;
+  }
+
   return `<div class="border border-slate-200 rounded-xl p-3 sm:p-2.5 text-xs bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
     <div class="space-y-1.5 sm:space-y-1">
       <div class="text-[11px] md:text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
@@ -674,36 +899,28 @@ function renderMatchRow(m,label){
         ${showRound?`<span class="bg-indigo-50 text-indigo-800 px-1.5 py-0.5 rounded font-bold">מחזור ${m.round}</span>`:''}
         ${label?`<span class="font-bold text-slate-700">• ${esc(label)}</span>`:''}
         <span class="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-semibold">לוח ${m.board}</span>
-        ${m.isTiebreak?'<span class="bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-bold">מכריע</span>':''}
+        ${m.isTiebreak?'<span class="bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-bold">שובר שוויון</span>':''}
       </div>
       <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-sm font-semibold">
         <div>⬜ ${pLabel(m.whiteId)}</div><span class="hidden sm:inline text-slate-400 text-xs">נגד</span><div>⬛ ${pLabel(m.blackId)}</div>
       </div>
     </div>
-    <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-      ${isAdmin?`<select onchange="setMatchResult('${m.id}',this.value)" class="flex-1 sm:flex-none border rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-semibold bg-slate-50">
-        <option value="pending" ${m.result==='pending'?'selected':''}>טרם שוחק</option>
-        <option value="1-0" ${m.result==='1-0'?'selected':''}>1 - 0 (לבן)</option>
-        <option value="0.5-0.5" ${m.result==='0.5-0.5'?'selected':''}>½ - ½ (תיקו)</option>
-        <option value="0-1" ${m.result==='0-1'?'selected':''}>0 - 1 (שחור)</option>
-        <option value="1-0F" ${m.result==='1-0F'?'selected':''}>1 - 0 (טכני)</option>
-        <option value="0-1F" ${m.result==='0-1F'?'selected':''}>0 - 1 (טכני)</option>
-      </select><button onclick="openEditMatchModal('${m.id}')" class="px-2.5 py-1.5 sm:p-1.5 rounded-lg border bg-white hover:bg-slate-50">✏️</button>`
-      :`<span class="w-full sm:w-auto text-center px-3 py-1.5 sm:py-1 rounded-lg font-bold ${m.result==='pending'?'bg-slate-100 text-slate-600':'bg-blue-50 text-blue-800'}">${resMap[m.result]||m.result}</span>`}
-    </div>
+    <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">${actionHtml}</div>
   </div>`;
 }
 
 function renderGroupCard(stage,g,hlId=''){
   if(stage===3){
     const st=computeSeriesStatus(g),ms=state.matches.filter(m=>m.stage===3&&m.groupId===g.id&&!isRetiredMatch(m));
+    const btn1=isAdmin&&isPlaceholder(st.p1)?` <button onclick="openAssignPlaceholderModal(3,'${g.id}','${st.p1}')" class="text-[11px] bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 rounded font-bold">שבץ</button>`:'';
+    const btn2=isAdmin&&isPlaceholder(st.p2)?` <button onclick="openAssignPlaceholderModal(3,'${g.id}','${st.p2}')" class="text-[11px] bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 rounded font-bold">שבץ</button>`:'';
     return `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden">
       <div class="bg-slate-800 text-white px-4 py-2.5 flex justify-between items-center"><h3 class="font-bold text-sm md:text-base">${esc(g.name)}</h3><span class="text-xs bg-slate-700 px-2 py-0.5 rounded-full">סדרה</span></div>
       <div class="p-3 md:p-4 space-y-3">
         <div class="flex justify-between items-center bg-slate-50 p-3 rounded-xl border gap-2">
-          <div class="space-y-1 font-bold text-sm">
-            <div class="${st.winnerId===st.p1?'text-emerald-700':''} ${hlId===st.p1?'bg-blue-100/80 px-1.5 py-0.5 rounded':''}">${hlId===st.p1?'⭐ ':''}${st.winnerId===st.p1?'🏆 ':''}${pLabel(st.p1)}</div>
-            <div class="${st.winnerId===st.p2?'text-emerald-700':''} ${hlId===st.p2?'bg-blue-100/80 px-1.5 py-0.5 rounded':''}">${hlId===st.p2?'⭐ ':''}${st.winnerId===st.p2?'🏆 ':''}${pLabel(st.p2)}</div>
+          <div class="space-y-1.5 font-bold text-sm">
+            <div class="${st.winnerId===st.p1?'text-emerald-700':''} ${hlId===st.p1?'bg-blue-100/80 px-1.5 py-0.5 rounded':''}">${hlId===st.p1?'⭐ ':''}${st.winnerId===st.p1?'🏆 ':''}${pLabel(st.p1)}${btn1}</div>
+            <div class="${st.winnerId===st.p2?'text-emerald-700':''} ${hlId===st.p2?'bg-blue-100/80 px-1.5 py-0.5 rounded':''}">${hlId===st.p2?'⭐ ':''}${st.winnerId===st.p2?'🏆 ':''}${pLabel(st.p2)}${btn2}</div>
           </div>
           <div class="text-xl md:text-2xl font-extrabold shrink-0">${st.s1} - ${st.s2}</div>
         </div>
@@ -713,19 +930,24 @@ function renderGroupCard(stage,g,hlId=''){
       </div></div>`;
   }
   const cut=stage===4?1:2,rows=computeGroupStandings(stage,g);
+  const tbLabels=[...new Set(rows.filter(r=>r.needsTiebreak).map(r=>r.tbRankLabel).filter(Boolean))];
+  const tbPlayed=state.matches.filter(m=>m.stage===stage&&m.groupId===g.id&&m.isTiebreak&&m.result!=='pending');
+  const resShort={'1-0':'1 - 0','0-1':'0 - 1','0.5-0.5':'½ - ½','1-0F':'1 - 0 (טכני)','0-1F':'0 - 1 (טכני)','0-0F':'0 - 0 (טכני)'};
+
   return `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden">
     <div class="bg-slate-800 text-white px-3.5 md:px-4 py-2.5 flex justify-between items-center"><h3 class="font-bold text-sm md:text-base">${esc(g.name)}</h3>${isAdmin?`<button onclick="addGroupTiebreakMatch(${stage},'${g.id}')" class="text-[11px] md:text-xs bg-amber-500 text-slate-950 font-bold px-2.5 py-1 rounded-lg">+ שובר שוויון</button>`:''}</div>
-    ${rows.some(r=>r.needsTiebreak)?`<div class="bg-amber-50 border-b border-amber-200 px-3.5 py-1.5 text-xs text-amber-900 font-semibold">⚖️ קיים שוויון מוחלט — נדרש משחק שובר שוויון!</div>`:''}
+    ${tbLabels.length?`<div class="bg-amber-50 border-b border-amber-200 px-3.5 py-1.5 text-xs text-amber-900 font-semibold">⚖️ קיים שוויון מוחלט (${tbLabels.join(' ו-')}) — נדרש משחק שובר שוויון!</div>`:''}
     <table class="w-full text-xs md:text-sm text-right">
       <thead class="bg-slate-50 text-slate-600 border-b text-[11px] md:text-xs">
         <tr><th class="py-2 px-2.5 md:px-3 w-7">#</th><th class="py-2 px-2 md:px-3">שחקן</th><th class="py-2 px-1.5 md:px-2 text-center">מש'</th><th class="py-2 px-1.5 text-center sm:hidden">נ-ת-ה</th><th class="py-2 px-2 text-center hidden sm:table-cell">נצ'</th><th class="py-2 px-2 text-center hidden sm:table-cell">תיקו</th><th class="py-2 px-2 text-center hidden sm:table-cell">הפ'</th><th class="py-2 px-2.5 md:px-3 text-center font-bold">נק'</th></tr>
       </thead>
       <tbody class="divide-y">${rows.map((r,i)=>{
-        const isHl=hlId&&r.playerId===hlId;
-        const rowBg=isHl?'bg-blue-50/90':(!r.retired&&i<cut&&r.played>0?'bg-emerald-50/70':r.retired?'bg-slate-50/80':'');
+        const isHl=hlId&&r.playerId===hlId,isTbd=isPlaceholder(r.playerId);
+        const rowBg=isHl?'bg-blue-50/90':(!r.retired&&!isTbd&&i<cut&&r.played>0?'bg-emerald-50/70':r.retired?'bg-slate-50/80':'');
+        const assignBtn=isAdmin&&isTbd?` <button onclick="openAssignPlaceholderModal(${stage},'${g.id}','${r.playerId}')" class="mt-1 sm:mt-0 sm:mr-1 text-[10px] md:text-xs bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 rounded font-bold whitespace-nowrap">שבץ שחקן</button>`:'';
         return `<tr class="${rowBg}">
           <td class="py-2.5 px-2.5 md:px-3 font-bold ${r.retired?'text-slate-400':''}">${i+1}</td>
-          <td class="py-2.5 px-2 md:px-3 font-semibold">${isHl?'⭐ ':''}${!r.retired&&stage===4&&i===0&&r.played>0?'🏆 ':''}${pLabel(r.playerId)} ${r.needsTiebreak?'<span class="text-[10px] bg-amber-200 px-1 rounded">⚖️</span>':''}</td>
+          <td class="py-2.5 px-2 md:px-3 font-semibold">${isHl?'⭐ ':''}${!r.retired&&!isTbd&&stage===4&&i===0&&r.played>0?'🏆 ':''}${pLabel(r.playerId)}${assignBtn} ${r.needsTiebreak?'<span class="text-[10px] bg-amber-200 px-1 rounded">⚖️</span>':''}</td>
           <td class="py-2.5 px-1.5 md:px-2 text-center ${r.retired?'text-slate-400':''}">${r.played}</td>
           <td class="py-2.5 px-1.5 text-center sm:hidden text-[11px] whitespace-nowrap ${r.retired?'text-slate-400':'text-slate-600'}"><span dir="rtl" class="inline-flex items-center gap-0.5"><span class="${r.retired?'':'text-emerald-700 font-semibold'}">${r.wins}</span><span>-</span><span>${r.draws}</span><span>-</span><span class="${r.retired?'':'text-red-600'}">${r.losses}</span></span></td>
           <td class="py-2.5 px-2 text-center hidden sm:table-cell ${r.retired?'text-slate-400':'text-emerald-700'}">${r.wins}</td>
@@ -734,7 +956,12 @@ function renderGroupCard(stage,g,hlId=''){
           <td class="py-2.5 px-2.5 md:px-3 text-center font-extrabold ${r.retired?'text-slate-400':''}">${r.points}</td>
         </tr>`;
       }).join('')}</tbody>
-    </table></div>`;
+    </table>
+    ${tbPlayed.length?`<div class="bg-slate-50 border-t px-3.5 py-2 text-[11px] text-slate-600 space-y-0.5">
+      <div class="font-bold text-slate-700">⚖️ משחקי שובר שוויון (קובעים מיקום בלבד, ללא תוספת נקודות לטבלה):</div>
+      ${tbPlayed.map(m=>`<div>• ${esc(getPlayer(m.whiteId).name)} (לבן) נגד ${esc(getPlayer(m.blackId).name)} (שחור): <strong>${esc(resShort[m.result]||m.result)}</strong></div>`).join('')}
+    </div>`:''}
+  </div>`;
 }
 
 function renderFollowSection(active){
@@ -904,6 +1131,31 @@ function renderScheduleList(){
 
 function renderAdmin(){
   const el=document.getElementById('view-admin'),gs=state.groups[currentStage]||[];
+  const pendingPlaceholders=[];
+  [2,3,4].forEach(s=>(state.groups[s]||[]).forEach(g=>(g.playerIds||[]).forEach(pid=>{
+    if(isPlaceholder(pid))pendingPlaceholders.push({stage:s,group:g,pid});
+  })));
+
+  const placeholderPanel=pendingPlaceholders.length?`
+    <div class="bg-amber-50/70 p-4 md:p-5 rounded-2xl border border-amber-300 space-y-3">
+      <div class="border-b border-amber-200 pb-2">
+        <h2 class="text-base md:text-lg font-extrabold text-amber-950">⏳ מקומות שמורים ממתינים לשיבוץ ידני (${pendingPlaceholders.length})</h2>
+        <p class="text-xs text-amber-800">שיבוץ שחקן יעדכן אוטומטית את טבלת הבית ואת כל המשחקים שלו בשלב המתקדם.</p>
+      </div>
+      <div class="space-y-2">${pendingPlaceholders.map((item,idx)=>`
+        <div class="bg-white rounded-xl border border-amber-200 p-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-sm">
+          <div>
+            <div class="text-xs font-bold text-slate-500">שלב ${item.stage} • ${esc(item.group.name)}</div>
+            <div class="font-bold text-amber-900">⏳ ${esc(getPlayer(item.pid).name)}</div>
+          </div>
+          <div class="flex items-center gap-2 md:w-96">
+            <select id="admAssign_${idx}" class="flex-1 border rounded-lg px-2.5 py-1.5 text-xs md:text-sm bg-white">${buildPlaceholderPlayerOptions(item.stage,item.pid)}</select>
+            <button onclick="assignPlaceholder(${item.stage},'${item.group.id}','${item.pid}',document.getElementById('admAssign_${idx}').value)" class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs md:text-sm font-bold rounded-lg shrink-0">שבץ</button>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>`:'';
+
   el.innerHTML=`
     <div class="bg-white p-4 md:p-5 rounded-2xl border space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 border-b pb-3">
@@ -921,6 +1173,8 @@ function renderAdmin(){
         <button onclick="drawStage4()" class="p-3 rounded-xl bg-emerald-600 hover:bg-emerald-700"><div class="font-bold text-xs md:text-sm">4. בית הגמר (5)</div><div class="text-[11px] opacity-80">2 לבן ו-2 שחור</div></button>
       </div>
     </div>
+
+    ${placeholderPanel}
 
     <div class="bg-white p-4 md:p-5 rounded-2xl border space-y-4">
       <h2 class="text-base md:text-lg font-extrabold border-b pb-2">ניהול משתתפים וכיתות (${state.players.length})</h2>
