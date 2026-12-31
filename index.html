@@ -117,7 +117,7 @@ body{font-family:'Heebo',sans-serif;background:#f8fafc;overflow-x:hidden}
     <input type="hidden" id="editMatchId" />
     <div class="grid grid-cols-2 gap-3 text-sm">
       <div><label class="block font-semibold mb-1">שבוע</label><select id="editMatchWeek" onchange="updateEditSlotInfo(true)" class="w-full border rounded-lg px-3 py-2 bg-white"></select></div>
-      <div><label class="block font-semibold mb-1">לוח (חדר מחשבים)</label><input type="number" id="editMatchBoard" min="1" max="15" class="w-full border rounded-lg px-3 py-2" /></div>
+      <div><label class="block font-semibold mb-1">לוח (חדר מחשבים)</label><input type="number" id="editMatchBoard" min="1" max="15" oninput="updateEditSlotInfo(false)" class="w-full border rounded-lg px-3 py-2" /></div>
     </div>
     <div class="text-sm"><label class="block font-semibold mb-1">יום והפסקה</label>
       <select id="editMatchSlot" onchange="updateEditSlotInfo(true)" class="w-full border rounded-lg px-3 py-2 bg-white">
@@ -445,7 +445,7 @@ function computeGroupStandings(stage,group){
     if(ha!==hb||a.wins!==b.wins)return;
     const fullyTied=activeList.filter(x=>x.points===a.points&&ptsWithin(reg,x.playerId,tiedPts)===ha&&x.wins===a.wins);
     const fullyTiedIds=fullyTied.map(x=>x.playerId);
-    if(fullyTiedIds.some(hasPendingReg))return; // לא מתריעים כל עוד יש משחקים רגילים פתוחים לשחקנים שבשוויון
+    if(fullyTiedIds.some(hasPendingReg))return;
     const tba=ptsWithin(tb,a.playerId,fullyTiedIds),tbb=ptsWithin(tb,b.playerId,fullyTiedIds);
     if(tba===tbb){
       const lbl=cut===1?'מקום 1–2':'מקום 2–3';
@@ -486,20 +486,28 @@ function reflowStageSchedule(stage){
   const sm=state.matches.filter(m=>m.stage===stage);if(!sm.length)return;
   const prevW=state.matches.filter(m=>m.stage<stage&&!isRetiredMatch(m)).map(m=>m.week);
   const startWeek=stage===1?1:(prevW.length?Math.max(...prevW)+1:(stage===2?5:stage===3?8:10));
+  const otherStages=state.matches.filter(m=>m.stage!==stage&&!isRetiredMatch(m));
   const fixed=sm.filter(m=>(m.result!=='pending'||m.manualSlot)&&!isRetiredMatch(m));
   const hasTBD=m=>(isPlaceholder(m.whiteId)||isPlaceholder(m.blackId))?1:0;
   const pending=sm.filter(m=>m.result==='pending'&&!m.manualSlot&&!isRetiredMatch(m))
     .sort((a,b)=>a.round-b.round||hasTBD(a)-hasTBD(b)||a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board);
   if(!pending.length)return;
-  const maxR=Math.max(...pending.map(m=>m.round),1);let week=startWeek,slotIdx=0;const placed=[...fixed];
+  const maxR=Math.max(...pending.map(m=>m.round),1);let week=startWeek,slotIdx=0;
+  const placed=[...otherStages,...fixed];
   for(let r=1;r<=maxR;r++){
     const unplaced=pending.filter(m=>m.round===r);
     while(unplaced.length>0){
-      const slot=SLOTS[slotIdx],inSlot=placed.filter(p=>p.week===week&&p.slot===slot),busy=new Set(inSlot.flatMap(p=>[p.whiteId,p.blackId]));
-      let board=inSlot.length+1;
-      for(let i=0;i<unplaced.length&&board<=5;){
+      const slot=SLOTS[slotIdx],inSlot=placed.filter(p=>p.week===week&&p.slot===slot);
+      const busy=new Set(inSlot.flatMap(p=>[p.whiteId,p.blackId]));
+      const usedBoards=new Set(inSlot.map(p=>p.board));
+      let count=inSlot.length;
+      for(let i=0;i<unplaced.length&&count<5;){
         const m=unplaced[i];
-        if(!busy.has(m.whiteId)&&!busy.has(m.blackId)){m.week=week;m.slot=slot;m.board=board;busy.add(m.whiteId);busy.add(m.blackId);placed.push(m);board++;unplaced.splice(i,1)}else i++;
+        if(!busy.has(m.whiteId)&&!busy.has(m.blackId)){
+          let b=1;while(usedBoards.has(b))b++;
+          m.week=week;m.slot=slot;m.board=b;
+          usedBoards.add(b);busy.add(m.whiteId);busy.add(m.blackId);placed.push(m);count++;unplaced.splice(i,1);
+        }else i++;
       }
       if(++slotIdx>=SLOTS.length){slotIdx=0;week++}
     }
@@ -515,7 +523,6 @@ function genPairings(gid,pids,stage=currentStage){
   else if(n===5)L.push({groupId:gid,round:1,whiteId:pids[0],blackId:pids[1]},{groupId:gid,round:1,whiteId:pids[2],blackId:pids[3]},{groupId:gid,round:2,whiteId:pids[4],blackId:pids[0]},{groupId:gid,round:2,whiteId:pids[1],blackId:pids[2]},{groupId:gid,round:3,whiteId:pids[3],blackId:pids[4]},{groupId:gid,round:3,whiteId:pids[0],blackId:pids[2]},{groupId:gid,round:4,whiteId:pids[1],blackId:pids[3]},{groupId:gid,round:4,whiteId:pids[2],blackId:pids[4]},{groupId:gid,round:5,whiteId:pids[4],blackId:pids[1]},{groupId:gid,round:5,whiteId:pids[3],blackId:pids[0]});
   else for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)L.push({groupId:gid,round:((i+j)%(n-1||1))+1,whiteId:(i+j)%2?pids[j]:pids[i],blackId:(i+j)%2?pids[i]:pids[j]});
 
-  // אם יש מקומות שמורים בבית, נקדם את המחזורים עם יותר משחקים מוכנים לתחילת השלב
   if(pids.some(isPlaceholder)){
     const rounds=[...new Set(L.map(m=>m.round))];
     const readyCnt=r=>L.filter(m=>m.round===r&&!isPlaceholder(m.whiteId)&&!isPlaceholder(m.blackId)).length;
@@ -792,13 +799,16 @@ function updateEditSlotInfo(autoBoard=false){
   const id=document.getElementById('editMatchId').value,m=state.matches.find(x=>x.id===id);if(!m)return;
   const w=+document.getElementById('editMatchWeek').value||1,slot=document.getElementById('editMatchSlot').value;
   const wId=document.getElementById('editMatchWhite').value,bId=document.getElementById('editMatchBlack').value;
-  const others=state.matches.filter(x=>x.id!==id&&x.stage===m.stage&&x.week===w&&x.slot===slot&&!isRetiredMatch(x));
+  const others=state.matches.filter(x=>x.id!==id&&x.week===w&&x.slot===slot&&!isRetiredMatch(x));
   const usedBoards=new Set(others.map(x=>x.board));
   if(autoBoard){let b=1;while(usedBoards.has(b)&&b<15)b++;document.getElementById('editMatchBoard').value=b}
+  const selBoard=+document.getElementById('editMatchBoard').value||1;
+  const boardTaken=usedBoards.has(selBoard);
   const conflict=others.some(x=>[x.whiteId,x.blackId].includes(wId)||[x.whiteId,x.blackId].includes(bId));
-  const full=others.length>=5,box=document.getElementById('editSlotInfo');
-  box.className=`text-xs p-2 rounded-lg border ${conflict||full?'bg-amber-50 text-amber-900 border-amber-200':'bg-slate-50 text-slate-600 border-slate-200'}`;
-  box.textContent=`בשבוע ${w} (${slot}) משובצים כרגע ${others.length} משחקים${conflict?' • ⚠️ לאחד השחקנים כבר יש משחק במועד זה!':full?' • ⚠️ כל 5 הלוחות תפוסים':''}`;
+  const full=others.length>=5,warn=conflict||boardTaken||full,box=document.getElementById('editSlotInfo');
+  const usedList=[...usedBoards].sort((a,b)=>a-b);
+  box.className=`text-xs p-2 rounded-lg border ${warn?'bg-amber-50 text-amber-900 border-amber-200':'bg-slate-50 text-slate-600 border-slate-200'}`;
+  box.textContent=`בשבוע ${w} (${slot}) משובצים כרגע ${others.length} משחקים מכל השלבים${usedList.length?` (לוחות תפוסים: ${usedList.join(', ')})`:''}${conflict?' • ⚠️ לאחד השחקנים כבר יש משחק במועד זה!':''}${boardTaken?` • ⚠️ לוח ${selBoard} כבר תפוס!`:''}${full?' • ⚠️ כל 5 הלוחות תפוסים':''}`;
 }
 function openEditMatchModal(id){
   const m=state.matches.find(x=>x.id===id);if(!m)return;
@@ -981,7 +991,7 @@ function renderFollowSection(active){
 
   const fp=getPlayer(followedId);
   const nextM=active.filter(m=>m.result==='pending'&&(m.whiteId===followedId||m.blackId===followedId))
-    .sort((a,b)=>a.stage-b.stage||a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board)[0];
+    .sort((a,b)=>a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.stage-b.stage||a.board-b.board)[0];
 
   let nextHtml='<p class="text-sm text-slate-500">אין כרגע משחקים קרובים משובצים.</p>',cdBadge='';
   if(fp.retiredStage){nextHtml='<p class="text-sm text-slate-500">השחקן פרש מהטורניר.</p>'}
@@ -1010,13 +1020,15 @@ function renderFollowSection(active){
 
 function renderHome(){
   const el=document.getElementById('view-home'),active=state.matches.filter(m=>!isRetiredMatch(m));
-  const pending=active.filter(m=>m.result==='pending').sort((a,b)=>a.stage-b.stage||a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.board-b.board);
+  const pending=active.filter(m=>m.result==='pending').sort((a,b)=>a.week-b.week||slotRank(a.slot)-slotRank(b.slot)||a.stage-b.stage||a.board-b.board);
   let upHtml='<p class="text-sm text-slate-500">אין כרגע משחקים קרובים משובצים.</p>',upBadge='';
   if(pending.length){
     const f=pending[0],dt=fmtDate(getMatchDate(f));
-    upBadge=`${dt?`📅 ${dt} • `:''}${esc(f.slot)} • שלב ${f.stage}`;
-    const dayMs=active.filter(m=>m.stage===f.stage&&m.week===f.week&&m.slot===f.slot).sort((a,b)=>a.board-b.board);
-    upHtml=`<div class="space-y-2.5">${dayMs.map(m=>renderMatchRow(m,getGroupName(m.stage,m.groupId))).join('')}</div>`;
+    const dayMs=active.filter(m=>m.week===f.week&&m.slot===f.slot).sort((a,b)=>a.board-b.board||a.stage-b.stage);
+    const dayStages=[...new Set(dayMs.map(m=>m.stage))].sort((a,b)=>a-b);
+    const stageTxt=dayStages.length>1?`שלבים ${dayStages.join(' + ')}`:`שלב ${dayStages[0]}`;
+    upBadge=`${dt?`📅 ${dt} • `:''}${esc(f.slot)} • ${stageTxt}`;
+    upHtml=`<div class="space-y-2.5">${dayMs.map(m=>renderMatchRow(m,dayStages.length>1?`שלב ${m.stage} • ${getGroupName(m.stage,m.groupId)}`:getGroupName(m.stage,m.groupId))).join('')}</div>`;
   }
   el.innerHTML=`
     ${state.players.length?renderFollowSection(active):''}
